@@ -6,9 +6,29 @@ import urllib.request
 
 import streamlit as st
 
-from questions_500 import QUESTIONS
+from questions_500 import QUESTIONS as RAW_QUESTIONS
 
 GEMINI_MODEL = "gemini-3.8-flash"
+
+
+def question_concept_key(question):
+    """Treat wording and option-order variants as the same underlying question."""
+    normalized_options = tuple(sorted(" ".join(option.casefold().split()) for option in question[2]))
+    return question[0].casefold(), normalized_options
+
+
+def unique_questions(question_bank):
+    unique = []
+    seen = set()
+    for question in question_bank:
+        key = question_concept_key(question)
+        if key not in seen:
+            seen.add(key)
+            unique.append(question)
+    return unique
+
+
+QUESTIONS = unique_questions(RAW_QUESTIONS)
 
 
 def generate_questions(api_key, theme, count):
@@ -73,17 +93,26 @@ N'invente pas de faits incertains. Réponds uniquement avec un objet JSON de la 
         raise ValueError("Gemini a renvoyé un format de QCM invalide. Veuillez réessayer.") from None
 
 
-def choose_builtin_questions(pool, count, theme):
-    """Avoid repeating built-in questions until the selected bank is exhausted."""
-    used_by_theme = st.session_state.setdefault("used_builtin_questions", {})
-    used = used_by_theme.setdefault(theme, set())
-    available = [question for question in pool if question[1] not in used]
-    restarted_round = not available
-    if restarted_round:
-        used.clear()
-        available = list(pool)
+def choose_builtin_questions(pool, count):
+    """Avoid repeating concepts across themes until the whole bank is exhausted."""
+    used = st.session_state.get("used_builtin_questions")
+    if not isinstance(used, set):
+        used = set()
+        st.session_state.used_builtin_questions = used
+
+    available = [question for question in pool if question_concept_key(question) not in used]
+    restarted_round = False
+    if not available:
+        all_question_keys = {question_concept_key(question) for question in QUESTIONS}
+        if all_question_keys.issubset(used):
+            used.clear()
+            available = list(pool)
+            restarted_round = True
+        else:
+            return [], False
+
     selected = random.sample(available, min(count, len(available)))
-    used.update(question[1] for question in selected)
+    used.update(question_concept_key(question) for question in selected)
     return selected, restarted_round
 
 
@@ -138,30 +167,46 @@ with st.sidebar:
                     api_key.strip(), selected_theme, question_count
                 )
             st.session_state.quiz_source = "Gemini"
+            st.session_state.quiz_theme = selected_theme
             st.rerun()
         except ValueError as error:
             st.error(str(error))
+    if st.button("Recommencer le cycle des questions"):
+        st.session_state.used_builtin_questions = set()
+        st.session_state.pop("quiz", None)
+        st.session_state.pop("quiz_source", None)
+        st.session_state.pop("quiz_theme", None)
+        st.session_state.pop("quiz_notice", None)
+        st.rerun()
     if st.button("Nouveau QCM", type="primary"):
         st.session_state.pop("quiz", None)
         st.session_state.pop("quiz_source", None)
+        st.session_state.pop("quiz_theme", None)
         st.session_state.pop("quiz_notice", None)
         st.rerun()
 
+if st.session_state.get("quiz_theme") != selected_theme:
+    st.session_state.pop("quiz", None)
+    st.session_state.pop("quiz_source", None)
+    st.session_state.pop("quiz_notice", None)
+
 if "quiz" not in st.session_state:
     pool = QUESTIONS if selected_theme == "Tous les thèmes" else [q for q in QUESTIONS if q[0] == selected_theme]
-    st.session_state.quiz, restarted_round = choose_builtin_questions(
-        pool, question_count, selected_theme
-    )
+    st.session_state.quiz, restarted_round = choose_builtin_questions(pool, question_count)
+    if not st.session_state.quiz:
+        st.warning("Cette notion a déjà été proposée pendant ce cycle. Choisissez un autre thème ou attendez d’avoir parcouru les autres questions.")
+        st.stop()
+    st.session_state.quiz_theme = selected_theme
     if restarted_round:
-        st.session_state.quiz_notice = "Toutes les questions de cette banque ont déjà été posées ; un nouveau cycle commence."
+        st.session_state.quiz_notice = "Toutes les questions uniques ont été proposées ; un nouveau cycle commence."
     else:
         if len(st.session_state.quiz) < question_count:
-            st.session_state.quiz_notice = f"Il ne reste que {len(st.session_state.quiz)} question(s) inédite(s) dans cette banque ; le prochain QCM commencera un nouveau cycle."
+            st.session_state.quiz_notice = f"Il ne reste que {len(st.session_state.quiz)} question(s) inédite(s) dans cette banque."
 quiz = st.session_state.quiz
 if st.session_state.get("quiz_source") == "Gemini":
     st.caption("QCM généré par Gemini · vérifiez les réponses avant de les mémoriser.")
 else:
-    st.caption("Les questions déjà posées ne reviennent pas avant épuisement de la banque du thème.")
+    st.caption("Les notions déjà posées ne reviennent pas avant épuisement de toute la banque.")
 if st.session_state.get("quiz_notice"):
     st.info(st.session_state.pop("quiz_notice"))
 st.caption(f"{len(quiz)} questions · {len(themes) - 1} thèmes")
@@ -205,5 +250,6 @@ if submitted:
     if st.button("Générer un autre QCM", type="primary"):
         st.session_state.pop("quiz", None)
         st.session_state.pop("quiz_source", None)
+        st.session_state.pop("quiz_theme", None)
         st.session_state.pop("quiz_notice", None)
         st.rerun()

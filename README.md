@@ -35,7 +35,7 @@ GitHub stocke le code, mais GitHub Pages ne lance pas directement une applicatio
 2. Choisissez le dépôt, la branche `main` et le fichier `app.py`.
 3. Lancez le déploiement. Streamlit fournit une adresse web partageable.
 
-Le QCM fonctionne sans clé API : les 500 questions réparties en 50 thèmes de `questions_500.py` sont intégrées à l’application. Les questions d’un thème ne reviennent pas avant épuisement de sa banque ; le nombre initial est fixé à 5 pour permettre plusieurs QCM différents par thème.
+Le QCM fonctionne sans clé API. `questions_500.py` contient 500 formulations réparties sur 50 thèmes ; les variantes qui testent le même concept sont regroupées, ce qui donne 50 notions distinctes dans l’application. Une notion déjà posée ne revient pas pendant le cycle, même si vous changez de thème. Le nombre initial est fixé à 5. Le bouton **Recommencer le cycle des questions** réinitialise les notions vues.
 
 ## Générer des QCM avec Gemini
 
