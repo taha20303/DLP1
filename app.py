@@ -70,6 +70,20 @@ N'invente pas de faits incertains. Réponds uniquement avec un objet JSON de la 
     except (KeyError, IndexError, TypeError, ValueError):
         raise ValueError("Gemini a renvoyé un format de QCM invalide. Veuillez réessayer.") from None
 
+
+def choose_builtin_questions(pool, count, theme):
+    """Avoid repeating built-in questions until the selected bank is exhausted."""
+    used_by_theme = st.session_state.setdefault("used_builtin_questions", {})
+    used = used_by_theme.setdefault(theme, set())
+    available = [question for question in pool if question[1] not in used]
+    restarted_round = not available
+    if restarted_round:
+        used.clear()
+        available = list(pool)
+    selected = random.sample(available, min(count, len(available)))
+    used.update(question[1] for question in selected)
+    return selected, restarted_round
+
 QUESTIONS = [
 ("Introduction et notions fondamentales", "Que regroupent les technologies de l’information et de la communication (TIC) ?", ["Les technologies qui traitent, modifient et échangent des informations numériques", "Uniquement les réseaux sociaux et les smartphones", "Les seuls outils de chiffrement des organisations", "Les méthodes de sauvegarde des bases de données"], 0, "Les TIC couvrent le traitement, la modification et l’échange d’informations numériques. Elles réunissent l’informatique, les télécommunications et l’audiovisuel."),
 ("Introduction et notions fondamentales", "Quelle proposition définit le mieux une vulnérabilité ?", ["Une conséquence d’un incident de sécurité", "Une faiblesse exploitable dans un système", "Une action visant à compromettre un système", "Un moyen destiné à réduire les conséquences d’une attaque"], 1, "Une vulnérabilité est une faiblesse exploitable. Une menace peut l’exploiter pour attaquer un actif et provoquer un incident."),
@@ -149,14 +163,26 @@ with st.sidebar:
     if st.button("Nouveau QCM", type="primary"):
         st.session_state.pop("quiz", None)
         st.session_state.pop("quiz_source", None)
+        st.session_state.pop("quiz_notice", None)
         st.rerun()
 
 if "quiz" not in st.session_state:
     pool = QUESTIONS if selected_theme == "Tous les thèmes" else [q for q in QUESTIONS if q[0] == selected_theme]
-    st.session_state.quiz = random.sample(pool, min(question_count, len(pool)))
+    st.session_state.quiz, restarted_round = choose_builtin_questions(
+        pool, question_count, selected_theme
+    )
+    if restarted_round:
+        st.session_state.quiz_notice = "Toutes les questions de cette banque ont déjà été posées ; un nouveau cycle commence."
+    else:
+        if len(st.session_state.quiz) < question_count:
+            st.session_state.quiz_notice = f"Il ne reste que {len(st.session_state.quiz)} question(s) inédite(s) dans cette banque ; le prochain QCM commencera un nouveau cycle."
 quiz = st.session_state.quiz
 if st.session_state.get("quiz_source") == "Gemini":
     st.caption("QCM généré par Gemini · vérifiez les réponses avant de les mémoriser.")
+else:
+    st.caption("Les questions déjà posées ne reviennent pas avant épuisement de la banque du thème.")
+if st.session_state.get("quiz_notice"):
+    st.info(st.session_state.pop("quiz_notice"))
 st.caption(f"{len(quiz)} questions · {len(themes) - 1} thèmes")
 
 with st.form("quiz_form"):
@@ -198,4 +224,5 @@ if submitted:
     if st.button("Générer un autre QCM", type="primary"):
         st.session_state.pop("quiz", None)
         st.session_state.pop("quiz_source", None)
+        st.session_state.pop("quiz_notice", None)
         st.rerun()
