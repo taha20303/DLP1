@@ -1,6 +1,74 @@
+import json
+import os
 import random
+import urllib.error
+import urllib.request
 
 import streamlit as st
+
+GEMINI_MODEL = "gemini-3.8-flash"
+
+
+def generate_questions(api_key, theme, count):
+    """Generate and validate a quiz using Google's Gemini Developer API."""
+    theme_instruction = (
+        "Tous les thèmes de la sécurité des usages des TIC"
+        if theme == "Tous les thèmes"
+        else theme
+    )
+    prompt = f"""Crée exactement {count} questions de QCM en français sur : {theme_instruction}.
+Le public révise un cours de sécurité des usages des TIC. Chaque question doit avoir
+4 propositions distinctes, une seule bonne réponse, et une explication pédagogique.
+N'invente pas de faits incertains. Réponds uniquement avec un objet JSON de la forme :
+{{"questions":[{{"question":"...","options":["...","...","...","..."],"answer":0,"explanation":"..."}}]}}
+`answer` est l'indice (0 à 3) de la bonne proposition. Ne mets pas de Markdown."""
+    body = {
+        "contents": [{"parts": [{"text": prompt}]}],
+        "generationConfig": {"responseMimeType": "application/json"},
+    }
+    request = urllib.request.Request(
+        f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent",
+        data=json.dumps(body).encode("utf-8"),
+        headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=90) as response:
+            result = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as error:
+        try:
+            details = json.loads(error.read().decode("utf-8"))
+            message = details.get("error", {}).get("message", "")
+        except (ValueError, UnicodeDecodeError):
+            message = ""
+        if error.code == 429:
+            raise ValueError("Quota Gemini dépassé. Réessayez plus tard ou vérifiez vos limites dans Google AI Studio.") from None
+        if error.code in (401, 403):
+            raise ValueError("Clé API invalide ou accès gratuit Gemini indisponible pour ce projet.") from None
+        raise ValueError(f"Erreur Gemini ({error.code}) : {message or 'requête refusée'}") from None
+    except (urllib.error.URLError, TimeoutError):
+        raise ValueError("Gemini ne répond pas pour le moment. Vérifiez votre connexion et réessayez.") from None
+
+    try:
+        text = result["candidates"][0]["content"]["parts"][0]["text"]
+        payload = json.loads(text)
+        questions = payload["questions"]
+        if len(questions) != count:
+            raise ValueError
+        validated = []
+        for item in questions:
+            question = item["question"].strip()
+            options = item["options"]
+            answer = item["answer"]
+            explanation = item["explanation"].strip()
+            if (not question or not explanation or not isinstance(options, list) or len(options) != 4
+                    or any(not isinstance(option, str) or not option.strip() for option in options)
+                    or len(set(options)) != 4 or type(answer) is not int or answer not in range(4)):
+                raise ValueError
+            validated.append((theme_instruction, question, options, answer, explanation))
+        return validated
+    except (KeyError, IndexError, TypeError, ValueError):
+        raise ValueError("Gemini a renvoyé un format de QCM invalide. Veuillez réessayer.") from None
 
 QUESTIONS = [
 ("Introduction et notions fondamentales", "Que regroupent les technologies de l’information et de la communication (TIC) ?", ["Les technologies qui traitent, modifient et échangent des informations numériques", "Uniquement les réseaux sociaux et les smartphones", "Les seuls outils de chiffrement des organisations", "Les méthodes de sauvegarde des bases de données"], 0, "Les TIC couvrent le traitement, la modification et l’échange d’informations numériques. Elles réunissent l’informatique, les télécommunications et l’audiovisuel."),
@@ -56,14 +124,39 @@ with st.sidebar:
     pool = QUESTIONS if selected_theme == "Tous les thèmes" else [q for q in QUESTIONS if q[0] == selected_theme]
     question_count = st.slider("Nombre de questions", min_value=1, max_value=len(pool), value=min(10, len(pool)))
     shuffle_answers = st.checkbox("Mélanger les propositions", value=True)
+    st.divider()
+    st.subheader("Génération par IA")
+    try:
+        configured_key = st.secrets.get("GEMINI_API_KEY", "")
+    except (FileNotFoundError, KeyError):
+        configured_key = ""
+    api_key = st.text_input(
+        "Clé API Gemini",
+        value=os.getenv("GEMINI_API_KEY", configured_key),
+        type="password",
+        help="Créez gratuitement une clé dans Google AI Studio. Elle reste dans cette session.",
+    )
+    if st.button("Générer avec Gemini", disabled=not api_key.strip()):
+        try:
+            with st.spinner("Gemini prépare votre QCM…"):
+                st.session_state.quiz = generate_questions(
+                    api_key.strip(), selected_theme, question_count
+                )
+            st.session_state.quiz_source = "Gemini"
+            st.rerun()
+        except ValueError as error:
+            st.error(str(error))
     if st.button("Nouveau QCM", type="primary"):
         st.session_state.pop("quiz", None)
+        st.session_state.pop("quiz_source", None)
         st.rerun()
 
 if "quiz" not in st.session_state:
     pool = QUESTIONS if selected_theme == "Tous les thèmes" else [q for q in QUESTIONS if q[0] == selected_theme]
     st.session_state.quiz = random.sample(pool, min(question_count, len(pool)))
 quiz = st.session_state.quiz
+if st.session_state.get("quiz_source") == "Gemini":
+    st.caption("QCM généré par Gemini · vérifiez les réponses avant de les mémoriser.")
 st.caption(f"{len(quiz)} questions · {len(themes) - 1} thèmes")
 
 with st.form("quiz_form"):
@@ -104,4 +197,5 @@ if submitted:
 
     if st.button("Générer un autre QCM", type="primary"):
         st.session_state.pop("quiz", None)
+        st.session_state.pop("quiz_source", None)
         st.rerun()

@@ -36,3 +36,15 @@ GitHub stocke le code, mais GitHub Pages ne lance pas directement une applicatio
 3. Lancez le déploiement. Streamlit fournit une adresse web partageable.
 
 Le QCM fonctionne sans clé API : les questions et corrections sont intégrées à l’application.
+
+## Générer des QCM avec Gemini
+
+Dans la barre latérale, saisissez une clé API Gemini puis cliquez sur **Générer avec Gemini**. Vous pouvez créer une clé dans [Google AI Studio](https://aistudio.google.com/app/apikey). L’application utilise `gemini-3.8-flash` via l’API Gemini. L’accès gratuit et ses quotas dépendent du compte et du projet Google ; une clé ne garantit pas que le quota gratuit soit disponible.
+
+Pour éviter de saisir la clé à chaque session, définissez `GEMINI_API_KEY` comme variable d’environnement, ou configurez-la dans les secrets Streamlit :
+
+```toml
+GEMINI_API_KEY = "votre-cle-api"
+```
+
+Ne publiez jamais cette clé dans le dépôt GitHub. Les questions générées sont vérifiées pour leur structure, mais relisez les réponses avant de les apprendre.
