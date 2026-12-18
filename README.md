@@ -18,7 +18,7 @@ Créez un dépôt GitHub vide, puis lancez ces commandes depuis ce dossier :
 
 ```bash
 git init
-git add app.py requirements.txt README.md .gitignore
+git add app.py questions_500.py requirements.txt README.md .gitignore
 git commit -m "Créer le QCM de sécurité des TIC"
 git branch -M main
 git remote add origin https://github.com/VOTRE-NOM/VOTRE-DEPOT.git
@@ -35,7 +35,7 @@ GitHub stocke le code, mais GitHub Pages ne lance pas directement une applicatio
 2. Choisissez le dépôt, la branche `main` et le fichier `app.py`.
 3. Lancez le déploiement. Streamlit fournit une adresse web partageable.
 
-Le QCM fonctionne sans clé API : les questions et corrections sont intégrées à l’application.
+Le QCM fonctionne sans clé API : les 500 questions réparties en 50 thèmes de `questions_500.py` sont intégrées à l’application. Les questions d’un thème ne reviennent pas avant épuisement de sa banque ; le nombre initial est fixé à 5 pour permettre plusieurs QCM différents par thème.
 
 ## Générer des QCM avec Gemini
 
