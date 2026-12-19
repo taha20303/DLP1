@@ -18,7 +18,7 @@ Créez un dépôt GitHub vide, puis lancez ces commandes depuis ce dossier :
 
 ```bash
 git init
-git add app.py questions_500.py requirements.txt README.md .gitignore
+git add app.py QUESTIONS_500_NON_REPETABLES.py question_levels.py requirements.txt README.md .gitignore
 git commit -m "Créer le QCM de sécurité des TIC"
 git branch -M main
 git remote add origin https://github.com/VOTRE-NOM/VOTRE-DEPOT.git
@@ -35,7 +35,7 @@ GitHub stocke le code, mais GitHub Pages ne lance pas directement une applicatio
 2. Choisissez le dépôt, la branche `main` et le fichier `app.py`.
 3. Lancez le déploiement. Streamlit fournit une adresse web partageable.
 
-Le QCM fonctionne sans clé API. `questions_500.py` contient 500 formulations réparties sur 50 thèmes ; les variantes qui testent le même concept sont regroupées, ce qui donne 50 notions distinctes dans l’application. Une notion déjà posée ne revient pas pendant le cycle, même si vous changez de thème. Le nombre initial est fixé à 5. Le bouton **Recommencer le cycle des questions** réinitialise les notions vues.
+Le QCM fonctionne sans cle API. `QUESTIONS_500_NON_REPETABLES.py` fournit 500 questions faciles. `question_levels.py` cree 500 questions moyennes et 500 difficiles a partir de ces scenarios, avec des distracteurs plus proches et des consignes d'analyse supplementaires. Choisissez un niveau dans la barre laterale; les questions ne reviennent pas avant la fin du cycle. Le niveau choisi est aussi transmis a Gemini. Le nombre initial est fixe a 5. Le bouton **Recommencer le cycle des questions** reinitialise les questions vues.
 
 ## Générer des QCM avec Gemini
 

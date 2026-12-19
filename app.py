@@ -6,15 +6,17 @@ import urllib.request
 
 import streamlit as st
 
-from questions_500 import QUESTIONS as RAW_QUESTIONS
+from QUESTIONS_500_NON_REPETABLES import QUESTIONS as RAW_QUESTIONS
+from question_levels import HARD_QUESTIONS, MEDIUM_QUESTIONS
 
 GEMINI_MODEL = "gemini-3.8-flash"
 
 
 def question_concept_key(question):
-    """Treat wording and option-order variants as the same underlying question."""
+    """Identify a question by its wording and options, ignoring option order."""
+    normalized_prompt = " ".join(question[1].casefold().split())
     normalized_options = tuple(sorted(" ".join(option.casefold().split()) for option in question[2]))
-    return question[0].casefold(), normalized_options
+    return question[0].casefold(), normalized_prompt, normalized_options
 
 
 def unique_questions(question_bank):
@@ -31,16 +33,22 @@ def unique_questions(question_bank):
 QUESTIONS = unique_questions(RAW_QUESTIONS)
 
 
-def generate_questions(api_key, theme, count):
+def generate_questions(api_key, theme, count, difficulty):
     """Generate and validate a quiz using Google's Gemini Developer API."""
     theme_instruction = (
         "Tous les thèmes de la sécurité des usages des TIC"
         if theme == "Tous les thèmes"
         else theme
     )
+    difficulty_instruction = {
+        "Facile": "Teste les notions de base avec des formulations directes et des distracteurs clairement distincts.",
+        "Moyen": "Utilise des situations concrètes et des distracteurs plausibles portant sur des notions proches.",
+        "Difficile": "Propose des scénarios d'analyse en plusieurs étapes et des distracteurs très proches, qui exigent de distinguer des notions voisines.",
+    }[difficulty]
     prompt = f"""Crée exactement {count} questions de QCM en français sur : {theme_instruction}.
 Le public révise un cours de sécurité des usages des TIC. Chaque question doit avoir
 4 propositions distinctes, une seule bonne réponse, et une explication pédagogique.
+Niveau de difficulté : {difficulty}. {difficulty_instruction}
 N'invente pas de faits incertains. Réponds uniquement avec un objet JSON de la forme :
 {{"questions":[{{"question":"...","options":["...","...","...","..."],"answer":0,"explanation":"..."}}]}}
 `answer` est l'indice (0 à 3) de la bonne proposition. Ne mets pas de Markdown."""
@@ -103,7 +111,7 @@ def choose_builtin_questions(pool, count):
     available = [question for question in pool if question_concept_key(question) not in used]
     restarted_round = False
     if not available:
-        all_question_keys = {question_concept_key(question) for question in QUESTIONS}
+        all_question_keys = {question_concept_key(question) for question in pool}
         if all_question_keys.issubset(used):
             used.clear()
             available = list(pool)
@@ -145,7 +153,10 @@ themes = ["Tous les thèmes"] + list(dict.fromkeys(q[0] for q in QUESTIONS))
 with st.sidebar:
     st.header("Paramètres")
     selected_theme = st.selectbox("Thème", themes)
-    pool = QUESTIONS if selected_theme == "Tous les thèmes" else [q for q in QUESTIONS if q[0] == selected_theme]
+    selected_difficulty = st.selectbox("Niveau de difficulté", ["Facile", "Moyen", "Difficile"], index=1)
+    question_banks = {"Facile": QUESTIONS, "Moyen": MEDIUM_QUESTIONS, "Difficile": HARD_QUESTIONS}
+    selected_bank = question_banks[selected_difficulty]
+    pool = selected_bank if selected_theme == "Tous les thèmes" else [q for q in selected_bank if q[0] == selected_theme]
     question_count = st.slider("Nombre de questions", min_value=1, max_value=len(pool), value=min(5, len(pool)))
     shuffle_answers = st.checkbox("Mélanger les propositions", value=True)
     st.divider()
@@ -164,10 +175,11 @@ with st.sidebar:
         try:
             with st.spinner("Gemini prépare votre QCM…"):
                 st.session_state.quiz = generate_questions(
-                    api_key.strip(), selected_theme, question_count
+                    api_key.strip(), selected_theme, question_count, selected_difficulty
                 )
             st.session_state.quiz_source = "Gemini"
             st.session_state.quiz_theme = selected_theme
+            st.session_state.quiz_difficulty = selected_difficulty
             st.rerun()
         except ValueError as error:
             st.error(str(error))
@@ -176,27 +188,32 @@ with st.sidebar:
         st.session_state.pop("quiz", None)
         st.session_state.pop("quiz_source", None)
         st.session_state.pop("quiz_theme", None)
+        st.session_state.pop("quiz_difficulty", None)
         st.session_state.pop("quiz_notice", None)
         st.rerun()
     if st.button("Nouveau QCM", type="primary"):
         st.session_state.pop("quiz", None)
         st.session_state.pop("quiz_source", None)
         st.session_state.pop("quiz_theme", None)
+        st.session_state.pop("quiz_difficulty", None)
         st.session_state.pop("quiz_notice", None)
         st.rerun()
 
-if st.session_state.get("quiz_theme") != selected_theme:
+if (st.session_state.get("quiz_theme") != selected_theme
+        or st.session_state.get("quiz_difficulty") != selected_difficulty):
     st.session_state.pop("quiz", None)
     st.session_state.pop("quiz_source", None)
     st.session_state.pop("quiz_notice", None)
 
 if "quiz" not in st.session_state:
-    pool = QUESTIONS if selected_theme == "Tous les thèmes" else [q for q in QUESTIONS if q[0] == selected_theme]
-    st.session_state.quiz, restarted_round = choose_builtin_questions(pool, question_count)
+    pool = selected_bank if selected_theme == "Tous les thèmes" else [q for q in selected_bank if q[0] == selected_theme]
+    selected_questions, restarted_round = choose_builtin_questions(pool, question_count)
+    st.session_state.quiz = selected_questions
     if not st.session_state.quiz:
         st.warning("Cette notion a déjà été proposée pendant ce cycle. Choisissez un autre thème ou attendez d’avoir parcouru les autres questions.")
         st.stop()
     st.session_state.quiz_theme = selected_theme
+    st.session_state.quiz_difficulty = selected_difficulty
     if restarted_round:
         st.session_state.quiz_notice = "Toutes les questions uniques ont été proposées ; un nouveau cycle commence."
     else:
@@ -251,5 +268,6 @@ if submitted:
         st.session_state.pop("quiz", None)
         st.session_state.pop("quiz_source", None)
         st.session_state.pop("quiz_theme", None)
+        st.session_state.pop("quiz_difficulty", None)
         st.session_state.pop("quiz_notice", None)
         st.rerun()
